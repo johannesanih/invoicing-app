@@ -10,7 +10,7 @@
 <body class="min-h-screen bg-slate-50 text-slate-800">
     <nav class="border-b border-slate-200 bg-white">
         <div class="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
-            <a href="{{ auth()->check() ? route('dashboard') : route('login') }}"
+            <a href="{{ auth()->check() ? route('dashboard') : route('home') }}"
                class="text-lg font-bold text-indigo-600">Invoicing</a>
 
             @auth

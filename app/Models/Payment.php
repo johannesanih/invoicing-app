@@ -20,4 +20,18 @@ class Payment extends Model
     {
         return $this->belongsTo(Invoice::class);
     }
+
+    public function receiptNumber(): string
+    {
+        return 'RCT-' . str_pad($this->id, 4, '0', STR_PAD_LEFT);
+    }
+
+    public function balanceAfter(): int
+    {
+        $paidUpToHere = $this->invoice->payments()
+            ->where('id', '<=', $this->id)
+            ->sum('amount');
+
+        return $this->invoice->total() - (int) $paidUpToHere;
+    }
 }

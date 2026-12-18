@@ -5,6 +5,10 @@ namespace Tests\Feature;
 use App\Enums\InvoiceStatus;
 use App\Models\Invoice;
 use App\Models\User;
+use App\Mail\InvoiceMail;
+use App\Mail\ReceiptMail;
+use Illuminate\Support\Facades\Mail;
+
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -43,6 +47,15 @@ class InvoiceRulesTest extends TestCase
             'paid_at' => today()->toDateString(),
             'method' => 'cash',
         ]);
+    }
+
+    public function test_homepage_loads_for_guests(): void
+    {
+        $this->withoutVite();
+
+        $this->get('/')
+            ->assertOk()
+            ->assertSee('Create your account');
     }
 
     public function test_guests_are_sent_to_login(): void
@@ -103,5 +116,118 @@ class InvoiceRulesTest extends TestCase
             ->assertSessionHasErrors('status');
 
         $this->assertSame(InvoiceStatus::Paid, $invoice->refresh()->status);
+    }
+
+    public function test_owner_can_open_invoice_pdf(): void
+    {
+        $user = User::factory()->create();
+        $invoice = $this->makeInvoice($user);
+
+        $this->actingAs($user)
+            ->get(route('invoices.pdf', $invoice))
+            ->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
+    }
+
+    public function test_stranger_cannot_open_invoice_pdf(): void
+    {
+        $owner = User::factory()->create();
+        $stranger = User::factory()->create();
+        $invoice = $this->makeInvoice($owner);
+
+        $this->actingAs($stranger)
+            ->get(route('invoices.pdf', $invoice))
+            ->assertForbidden();
+    }
+
+    public function test_receipt_pdf_is_private_to_the_owner(): void
+    {
+        $owner = User::factory()->create();
+        $stranger = User::factory()->create();
+        $invoice = $this->makeInvoice($owner);
+
+        $this->pay($invoice, $owner, '30000');
+        $payment = $invoice->payments()->first();
+
+        $this->actingAs($owner)
+            ->get(route('payments.receipt', $payment))
+            ->assertOk();
+
+        $this->actingAs($stranger)
+            ->get(route('payments.receipt', $payment))
+            ->assertForbidden();
+    }
+
+    public function test_invoice_email_is_sent_with_a_pdf_attached(): void
+    {
+        Mail::fake();
+
+        $user = User::factory()->create();
+        $invoice = $this->makeInvoice($user);
+
+        $this->actingAs($user)->post(route('invoices.email', $invoice), [
+            'document' => 'invoice',
+            'email' => 'customer@example.com',
+        ])->assertSessionHasNoErrors();
+
+        Mail::assertSent(InvoiceMail::class, function ($mail) {
+            return $mail->hasTo('customer@example.com')
+                && count($mail->attachments()) === 1;
+        });
+    }
+
+    public function test_receipt_email_is_sent(): void
+    {
+        Mail::fake();
+
+        $user = User::factory()->create();
+        $invoice = $this->makeInvoice($user);
+
+        $this->pay($invoice, $user, '30000');
+        $payment = $invoice->payments()->first();
+
+        $this->actingAs($user)->post(route('invoices.email', $invoice), [
+            'document' => 'payment:' . $payment->id,
+            'email' => 'customer@example.com',
+        ])->assertSessionHasNoErrors();
+
+        Mail::assertSent(ReceiptMail::class, fn ($mail) => $mail->hasTo('customer@example.com'));
+    }
+
+    public function test_stranger_cannot_email_someone_elses_invoice(): void
+    {
+        Mail::fake();
+
+        $owner = User::factory()->create();
+        $stranger = User::factory()->create();
+        $invoice = $this->makeInvoice($owner);
+
+        $this->actingAs($stranger)->post(route('invoices.email', $invoice), [
+            'document' => 'invoice',
+            'email' => 'someone@example.com',
+        ])->assertForbidden();
+
+        Mail::assertNothingSent();
+    }
+
+    public function test_receipt_email_rejects_a_payment_from_another_invoice(): void
+    {
+        Mail::fake();
+
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+
+        $mine = $this->makeInvoice($owner);
+        $theirs = $this->makeInvoice($other);
+
+        $this->pay($theirs, $other, '30000');
+        $theirPayment = $theirs->payments()->first();
+
+        $this->actingAs($owner)->post(route('invoices.email', $mine), [
+            'document' => 'payment:' . $theirPayment->id,
+            'email' => 'customer@example.com',
+        ])->assertSessionHasErrors('document');
+
+        Mail::assertNothingSent();
     }
 }

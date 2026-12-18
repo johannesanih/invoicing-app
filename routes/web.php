@@ -7,7 +7,9 @@ use App\Http\Controllers\LoginController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\PaymentController;    
-use App\Http\Controllers\DashboardController;     
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\PdfController;
+use App\Http\Controllers\EmailController;
 
 Route::get('/register', [RegisterController::class, 'create'])->name('register');
 Route::post('/register', [RegisterController::class, 'store'])->name('register.store');
@@ -33,8 +35,15 @@ Route::patch('invoices/{invoice}/status', [InvoiceController::class, 'updateStat
 
 Route::post('invoices/{invoice}/payments', [PaymentController::class, 'store'])
     ->middleware('auth')
-    ->name('invoices.payments.store');           
+    ->name('invoices.payments.store');
 
-Route::get('/', function () {
-    return view('welcome');
+Route::middleware('auth')->group(function () {
+    Route::get('invoices/{invoice}/pdf', [PdfController::class, 'invoice'])->name('invoices.pdf');
+    Route::get('payments/{payment}/receipt', [PdfController::class, 'receipt'])->name('payments.receipt');
 });
+
+Route::post('invoices/{invoice}/email', [EmailController::class, 'store'])
+    ->middleware(['auth', 'throttle:6,1'])
+    ->name('invoices.email');
+
+Route::view('/', 'welcome')->name('home');

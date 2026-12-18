@@ -7,6 +7,9 @@
         </div>
 
         <div class="flex gap-2">
+            <a href="{{ route('invoices.pdf', $invoice) }}" target="_blank" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium hover:bg-slate-100">
+                PDF
+            </a>
             @foreach ($invoice->status->allowedNext() as $next)
                 <form action="{{ route('invoices.status', $invoice) }}" method="POST">
                     @csrf
@@ -24,6 +27,9 @@
     @error('status')
         <p class="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{{ $message }}</p>
     @enderror
+    @if (session('success'))
+        <p class="mb-4 rounded-lg bg-green-50 p-3 text-sm text-green-700">{{ session('success') }}</p>
+    @endif
 
     <div class="rounded-xl bg-white p-8 shadow">
         <div class="grid gap-6 sm:grid-cols-2">
@@ -89,6 +95,7 @@
                         <th class="py-2">Method</th>
                         <th class="py-2">Reference</th>
                         <th class="py-2 text-right">Amount</th>
+                        <th class="py-2"></th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
@@ -98,6 +105,9 @@
                             <td class="py-2">{{ ucfirst($payment->method) }}</td>
                             <td class="py-2">{{ $payment->reference }}</td>
                             <td class="py-2 text-right">{{ Money::format($payment->amount) }}</td>
+                            <td class="py-2 text-right">
+                                <a href="{{ route('payments.receipt', $payment) }}" target="_blank" class="font-medium text-indigo-600 hover:underline">Receipt</a>
+                            </td>
                         </tr>
                     @endforeach
                 </tbody>
@@ -135,5 +145,43 @@
                 </div>
             </form>
         @endif
+    </div>
+
+    <div class="mt-8 rounded-xl bg-white p-8 shadow">
+        <h2 class="text-lg font-semibold">Email to customer</h2>
+
+        <form action="{{ route('invoices.email', $invoice) }}" method="POST" class="mt-4 space-y-4">
+            @csrf
+
+            <div>
+                <label for="document" class="block text-sm font-medium">What to send</label>
+                <select id="document" name="document"
+                        class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200">
+                    <option value="invoice" @selected(old('document', 'invoice') === 'invoice')>
+                        Invoice {{ $invoice->number }}
+                    </option>
+                    @foreach ($invoice->payments as $payment)
+                        <option value="payment:{{ $payment->id }}" @selected(old('document') === 'payment:' . $payment->id)>
+                            Receipt {{ $payment->receiptNumber() }} ({{ Money::format($payment->amount) }})
+                        </option>
+                    @endforeach
+                </select>
+                @error('document') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+            </div>
+
+            <x-field name="email" label="Send to" type="email" :value="$invoice->customer->email" />
+
+            <div>
+                <label for="note" class="block text-sm font-medium">Message (optional)</label>
+                <textarea id="note" name="note" rows="3"
+                        class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200">{{ old('note') }}</textarea>
+                @error('note') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+            </div>
+
+            <button type="submit"
+                    class="rounded-lg bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700">
+                Send email
+            </button>
+        </form>
     </div>
 </x-layout>
